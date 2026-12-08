@@ -105,8 +105,10 @@ def server_command(args):
             if len(expected) != 64 or any(c not in "0123456789abcdef" for c in expected):
                 raise ValueError("expected model SHA-256 must be 64 lowercase hexadecimal characters")
             handle.seek(0)
-            digest = hashlib.file_digest(handle, "sha256").hexdigest()
-            if digest != expected:
+            digest = hashlib.sha256()
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+            if digest.hexdigest() != expected:
                 raise ValueError("model SHA-256 mismatch")
     read_key(args.api_key_file)
     command = [str(binary), "--model", str(model), "--host", host, "--port", str(args.port),
@@ -164,9 +166,14 @@ def request_json(url, key, payload=None, timeout=120):
 def synthetic_payload(mode):
     alias = model_alias(mode)
     if mode == "embeddings":
-        return {"model": alias, "input": ["search_document: Synthetic local validation document.",
-                                           "search_query: Synthetic local validation query."],
-                "encoding_format": "float"}
+        return {
+            "model": alias,
+            "input": [
+                "search_document: Synthetic local validation document.",
+                "search_query: Synthetic local validation query.",
+            ],
+            "encoding_format": "float",
+        }
     return {"model": alias, "messages": [{"role": "user", "content": "Return exactly OK."}],
             "stream": False, "temperature": 0, "max_tokens": 64}
 
@@ -300,13 +307,13 @@ def main():
         encoded = json.dumps(result, indent=2) + "\n"
         if args.receipt:
             publish_receipt(args.receipt, encoded)
-        print(encoded, end="")
+        sys.stdout.write(encoded)
         return 0
     except KeyboardInterrupt:
         return 130
     except (ValueError, OSError, urllib.error.URLError) as exc:
         # Do not print URLs, response bodies, filesystem paths or credentials.
-        print(f"Local model operation failed ({type(exc).__name__}).", file=sys.stderr)
+        sys.stderr.write(f"Local model operation failed ({type(exc).__name__}).\n")
         return 1
 
 

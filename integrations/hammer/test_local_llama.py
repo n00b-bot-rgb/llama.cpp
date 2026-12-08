@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location("local_llama", Path(__file__).with_name("local_llama.py"))
+assert SPEC is not None and SPEC.loader is not None
 helper = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(helper)
 TOKEN = "synthetic-test-key-0123456789"
@@ -22,7 +23,7 @@ def server(mode="ok", protocol="chat"):
     received = []
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
         def do_GET(self):
@@ -50,7 +51,7 @@ def server(mode="ok", protocol="chat"):
                             or not payload["input"][0].startswith("search_document: ")
                             or not payload["input"][1].startswith("search_query: ")):
                         raise AssertionError("unexpected embedding request")
-                    vectors = [[0.6, 0.8, 0], [0, 0.8, 0.6]]
+                    vectors: list[list[float]] = [[0.6, 0.8, 0.0], [0.0, 0.8, 0.6]]
                     if mode == "nan":
                         vectors[0][0] = float("nan")
                     elif mode == "bool":
@@ -58,9 +59,9 @@ def server(mode="ok", protocol="chat"):
                     elif mode == "empty":
                         vectors[0] = []
                     elif mode == "zero":
-                        vectors[0] = [0, 0, 0]
+                        vectors[0] = [0.0, 0.0, 0.0]
                     elif mode == "dimensions":
-                        vectors[0].append(1)
+                        vectors[0].append(1.0)
                     data = {"data": [{"index": i, "embedding": vector} for i, vector in enumerate(vectors)]}
                     if mode == "indices":
                         data["data"][1]["index"] = 0
@@ -191,10 +192,14 @@ class LocalLlamaTests(unittest.TestCase):
     def test_authenticated_smoke_bypasses_proxies_and_omits_content(self):
         with server() as (url, requests), patch.dict(os.environ, {"HTTP_PROXY": "http://127.0.0.1:1", "NO_PROXY": ""}):
             receipt = helper.smoke(url, self.key)
-        self.assertEqual([path for path, token in requests], ["/health", "/v1/models", "/v1/chat/completions",
-                                                            "/v1/chat/completions", "/v1/chat/completions"])
-        self.assertEqual([token for path, token in requests], ["Bearer " + TOKEN, "Bearer " + TOKEN,
-                                                             None, "Bearer " + TOKEN + "-invalid", "Bearer " + TOKEN])
+        self.assertEqual(
+            [path for path, token in requests],
+            ["/health", "/v1/models", "/v1/chat/completions", "/v1/chat/completions", "/v1/chat/completions"],
+        )
+        self.assertEqual(
+            [token for path, token in requests],
+            ["Bearer " + TOKEN, "Bearer " + TOKEN, None, "Bearer " + TOKEN + "-invalid", "Bearer " + TOKEN],
+        )
         self.assertTrue(receipt["unauthorized_rejected"])
         self.assertTrue(receipt["wrong_token_rejected"])
         self.assertTrue(receipt["reply_matches_expected"])
