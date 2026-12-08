@@ -1,0 +1,32 @@
+name: Hammer local inference helper
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master, 'hammer/**']
+    paths:
+      - 'integrations/hammer/**'
+      - '.github/workflows/hammer-local.yml'
+  pull_request:
+    paths:
+      - 'integrations/hammer/**'
+      - '.github/workflows/hammer-local.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  helper-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Record runtime
+        run: |
+          python3 --version
+          uname -a
+      - name: Run synthetic loopback tests
+        run: python3 -m unittest discover -s integrations/hammer -p 'test_*.py' -v
